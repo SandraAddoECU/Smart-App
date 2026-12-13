@@ -41,8 +41,16 @@ function formatName(patient){var names=Array.isArray(patient.name)?patient.name:
 function showPatient(patient){document.getElementById("patient-name").textContent=formatName(patient);document.getElementById("patient-gender").textContent=patient.gender||"Not recorded";document.getElementById("patient-birth").textContent=patient.birthDate||"Not recorded";document.getElementById("patient-age").textContent=age(patient.birthDate);}
 // age reads birthDate parts and today's date; the student sees calculated age or "Not recorded".
 function age(date){if(!date)return "Not recorded";var p=date.split("-"),now=new Date(),n=now.getFullYear()-Number(p[0]),m=Number(p[1]||1)-1,d=Number(p[2]||1);if(now.getMonth()<m||(now.getMonth()===m&&now.getDate()<d))n--;return n>=0?n+" years":"Not recorded";}
-// loadObservations searches with the authorized patient id and requested LOINC codes only; the student sees matching Observation records.
-function loadObservations(client,id){var codes=["8302-2","85354-9","8480-6","8462-4","2085-9","13457-7"],query="Observation?patient="+encodeURIComponent(id)+"&code="+codes.map(function(c){return "http://loinc.org|"+c;}).join(",")+"&_count=100";return client.request(query).then(function(bundle){return((bundle&&bundle.entry)||[]).map(function(e){return e.resource;}).filter(Boolean);});}
+// loadObservations requests each allowed LOINC code separately for the authorized patient; the student sees matching Observation records.
+function loadObservations(client,id){
+  var codes=["8302-2","85354-9","8480-6","8462-4","2085-9","13457-7"];
+  return Promise.all(codes.map(function(code){
+    // Each request reads the FHIR search Bundle for this patient and one code; the student sees matching data or a handled empty result.
+    var token=encodeURIComponent("http://loinc.org|"+code);
+    return client.request("Observation?patient="+encodeURIComponent(id)+"&code="+token+"&_count=100")
+      .then(function(bundle){return((bundle&&bundle.entry)||[]).map(function(e){return e.resource;}).filter(Boolean);});
+  })).then(function(groups){var all=[];groups.forEach(function(group){group.forEach(function(item){if(!all.some(function(existing){return existing.id===item.id;}))all.push(item);});});return all;});
+}
 // showObservations picks newest effectiveDateTime/issued per code and reads valueQuantity or BP components; the student sees latest values and dates.
 function showObservations(items){var latest={},matched=0;items.forEach(function(item){codesOf(item).forEach(function(code){if(["8302-2","85354-9","8480-6","8462-4","2085-9","13457-7"].indexOf(code)<0)return;matched++;if(!latest[code]||time(item)>time(latest[code]))latest[code]=item;});});
 var bp=blood(latest["85354-9"],latest["8480-6"],latest["8462-4"]);put("height",qty(latest["8302-2"],"8302-2"),latest["8302-2"]);put("bp",bp.value,bp.resource);put("hdl",qty(latest["2085-9"],"2085-9"),latest["2085-9"]);put("ldl",qty(latest["13457-7"],"13457-7"),latest["13457-7"]);document.getElementById("observations-empty").hidden=matched!==0;}
